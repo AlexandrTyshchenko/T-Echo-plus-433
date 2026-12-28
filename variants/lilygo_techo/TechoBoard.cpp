@@ -10,6 +10,17 @@ void TechoBoard::begin() {
 
   Wire.begin();
 
+  // T-Echo Plus back panel: keep the buzzer and the haptic driver off until the UI uses them
+  // (a floating buzzer pin can draw current)
+#ifdef TECHO_PLUS_PIN_BUZZER
+  pinMode(TECHO_PLUS_PIN_BUZZER, OUTPUT);
+  digitalWrite(TECHO_PLUS_PIN_BUZZER, LOW);
+#endif
+#ifdef TECHO_PLUS_PIN_DRV_EN
+  pinMode(TECHO_PLUS_PIN_DRV_EN, OUTPUT);
+  digitalWrite(TECHO_PLUS_PIN_DRV_EN, LOW);
+#endif
+
   pinMode(SX126X_POWER_EN, OUTPUT);
   digitalWrite(SX126X_POWER_EN, HIGH);
   delay(10);   // give sx1262 some time to power up

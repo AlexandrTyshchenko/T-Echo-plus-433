@@ -20,7 +20,11 @@ public:
   uint16_t getBattMilliVolts() override;
 
   const char* getManufacturerName() const override {
+  #ifdef LILYGO_TECHO_PLUS
+    return "LilyGo T-Echo Plus";
+  #else
     return "LilyGo T-Echo";
+  #endif
   }
 
   void shutdownPeripherals() override {
@@ -36,6 +40,12 @@ public:
     #endif
     #ifdef DISP_BACKLIGHT
     digitalWrite(DISP_BACKLIGHT, LOW);
+    #endif
+    #ifdef TECHO_PLUS_PIN_DRV_EN
+    digitalWrite(TECHO_PLUS_PIN_DRV_EN, LOW);   // T-Echo Plus: haptic driver off
+    #endif
+    #ifdef TECHO_PLUS_PIN_BUZZER
+    digitalWrite(TECHO_PLUS_PIN_BUZZER, LOW);
     #endif
     #ifdef PIN_PWR_EN
     digitalWrite(PIN_PWR_EN, LOW);
