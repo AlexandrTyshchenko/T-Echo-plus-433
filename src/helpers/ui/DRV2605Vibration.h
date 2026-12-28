@@ -19,11 +19,15 @@
 #define DRV2605_EFFECT 16   // "1000 ms alert" from the DRV2605 effect library
 #endif
 
+#ifndef DRV2605_STANDBY_AFTER_MS
+#define DRV2605_STANDBY_AFTER_MS 3000   // longer than the two-effect sequence
+#endif
+
 class DRV2605Vibration {
 public:
   void begin();       // power up and init the DRV2605
   void trigger(bool force = false);   // trigger vibration; force skips the cooldown
-  void loop();        // no-op, the DRV2605 plays effects autonomously
+  void loop();        // puts the driver back to standby once the effect has played
   bool isVibrating();
   void stop();        // stop vibration immediately
   void quiet(bool q) { _quiet = q; }
@@ -34,6 +38,7 @@ private:
   bool _ready = false;
   bool _quiet = false;
   unsigned long _last_trigger = 0;
+  unsigned long _standby_at = 0;   // 0 = already in standby
 };
 
 #endif // ifdef HAS_DRV2605

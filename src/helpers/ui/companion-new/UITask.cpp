@@ -895,6 +895,9 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 
 #ifdef PIN_VIBRATION
   vibration.begin();
+#elif defined(HAS_DRV2605)
+  vibration.begin();
+  vibration.quiet(_node_prefs->vibe_quiet);
 #endif
 
   ui_started_at = millis();
@@ -935,6 +938,11 @@ switch(t){
 #ifdef PIN_VIBRATION
   // Trigger vibration for all UI events except none
   if (t != UIEventType::none) {
+    vibration.trigger();
+  }
+#elif defined(HAS_DRV2605)
+  // haptic alert for incoming messages only (not for acks or discovered contacts)
+  if (t == UIEventType::contactMessage || t == UIEventType::channelMessage || t == UIEventType::roomMessage) {
     vibration.trigger();
   }
 #endif
@@ -1262,6 +1270,9 @@ void UITask::loop() {
 
 #ifdef PIN_VIBRATION
   vibration.loop();
+#elif defined(HAS_DRV2605)
+  if (vibration.isQuiet() != (bool)_node_prefs->vibe_quiet) vibration.quiet(_node_prefs->vibe_quiet);
+  vibration.loop();
 #endif
 
 #ifdef AUTO_SHUTDOWN_MILLIVOLTS
@@ -1392,8 +1403,27 @@ void UITask::triggerGPS() {
 }
 
 void UITask::toggleBuzzer() {
+  #if defined(PIN_BUZZER) && defined(HAS_DRV2605) && !defined(PIN_VIBRATION)
+    // cycle alert modes: Buzz+Vibe -> Buzz only -> Vibe only -> Silent
+    int mode = (_node_prefs->buzzer_quiet ? 2 : 0) | (_node_prefs->vibe_quiet ? 1 : 0);
+    mode = (mode + 1) & 3;
+    _node_prefs->buzzer_quiet = (mode & 2) ? 1 : 0;
+    _node_prefs->vibe_quiet = (mode & 1) ? 1 : 0;
+    buzzer.quiet(_node_prefs->buzzer_quiet);
+    vibration.quiet(_node_prefs->vibe_quiet);
+    // confirm the new mode by sound and by touch
+    if (!_node_prefs->buzzer_quiet) notify(UIEventType::ack);
+    if (!_node_prefs->vibe_quiet) vibration.trigger(true);
+    the_mesh->savePrefs();
+    switch (mode) {
+      case 0: showAlert("Alerts: Buzz+Vibe", 800); break;
+      case 1: showAlert("Alerts: Buzz only", 800); break;
+      case 2: showAlert("Alerts: Vibe only", 800); break;
+      default: showAlert("Alerts: Silent", 800); break;
+    }
+    _next_refresh = 0;  // trigger refresh
+  #elif defined(PIN_BUZZER)
     // Toggle buzzer quiet mode
-  #ifdef PIN_BUZZER
     if (buzzer.isQuiet()) {
       buzzer.quiet(false);
       notify(UIEventType::ack);

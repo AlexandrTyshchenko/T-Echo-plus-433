@@ -18,6 +18,8 @@
 #endif
 #ifdef PIN_VIBRATION
   #include <helpers/ui/GenericVibration.h>
+#elif defined(HAS_DRV2605)
+  #include <helpers/ui/DRV2605Vibration.h>
 #endif
 
 #include <helpers/ui/AbstractUITask.h>
@@ -57,6 +59,8 @@ class UITask : public AbstractUITask {
 #endif
 #ifdef PIN_VIBRATION
   GenericVibration vibration;
+#elif defined(HAS_DRV2605)
+  DRV2605Vibration vibration;
 #endif
   unsigned long _next_refresh, _auto_off;
   NodePrefs* _node_prefs;
