@@ -13,6 +13,97 @@
   #define EPD_WASHING_MACHINE_CYCLES 0
 #endif
 
+#ifdef EINK_CYRILLIC
+// Cyrillic (Ukrainian) text on the e-paper screen.
+// The stock FreeSans fonts only have ASCII. The *Cyr fonts have the Cyrillic
+// letters and a few symbols at glyph codes 0x80.. (made by cyrillic/make_cyr_font.py
+// from the same FreeSans). print() decodes UTF-8 and switches between the two fonts.
+#include "cyrillic/FreeSans9ptCyr.h"
+#include "cyrillic/FreeSansBold12ptCyr.h"
+#include "cyrillic/FreeSans18ptCyr.h"
+
+#define CYR_GLYPH_ELLIPSIS  0xD3
+#define CYR_GLYPH_UNKNOWN   0xD4   // box, drawn for a character with no glyph
+
+// Unicode -> glyph code in the *Cyr fonts, 0 if there is none.
+// Same order as CODEPOINTS in cyrillic/make_cyr_font.py
+static uint8_t cyrGlyph(uint32_t cp) {
+  if (cp >= 0x0410 && cp <= 0x044F) return 0x80 + (cp - 0x0410);   // А..я
+  switch (cp) {
+    case 0x0401: return 0xC0;   // Ё
+    case 0x0451: return 0xC1;   // ё
+    case 0x0404: return 0xC2;   // Є
+    case 0x0454: return 0xC3;   // є
+    case 0x0406: return 0xC4;   // І
+    case 0x0456: return 0xC5;   // і
+    case 0x0407: return 0xC6;   // Ї
+    case 0x0457: return 0xC7;   // ї
+    case 0x0490: return 0xC8;   // Ґ
+    case 0x0491: return 0xC9;   // ґ
+    case 0x040E: return 0xCA;   // Ў
+    case 0x045E: return 0xCB;   // ў
+    case 0x00AB: return 0xCC;   // «
+    case 0x00BB: return 0xCD;   // »
+    case 0x2014: return 0xCE;   // em dash
+    case 0x2116: return 0xCF;   // №
+    case 0x00B0: return 0xD0;   // °
+    case 0x20B4: return 0xD1;   // ₴
+    case 0x20AC: return 0xD2;   // €
+    case 0x2026: return CYR_GLYPH_ELLIPSIS;
+  }
+  return 0;
+}
+
+// Reads one UTF-8 character at s and moves s past it.
+// Returns 0 for a broken or cut-off sequence (the UI cuts strings by bytes).
+static uint32_t nextCodepoint(const char*& s) {
+  uint8_t c = (uint8_t)*s++;
+  if (c < 0x80) return c;
+  int n;
+  uint32_t cp;
+  if (c >= 0xC2 && c <= 0xDF) { n = 1; cp = c & 0x1F; }
+  else if (c >= 0xE0 && c <= 0xEF) { n = 2; cp = c & 0x0F; }
+  else if (c >= 0xF0 && c <= 0xF4) { n = 3; cp = c & 0x07; }
+  else return 0;   // stray continuation byte or invalid lead byte
+  for (int i = 0; i < n; i++) {
+    uint8_t b = (uint8_t)*s;
+    if ((b & 0xC0) != 0x80) return 0;   // cut off (also stops at the terminating zero)
+    cp = (cp << 6) | (b & 0x3F);
+    s++;
+  }
+  return cp;
+}
+
+// Picks the glyph for a character: returns its code, sets 'cyr' when it is in the *Cyr font.
+// Returns 0 when nothing is drawn.
+static uint8_t glyphFor(uint32_t cp, bool& cyr) {
+  cyr = false;
+  if (cp == '\n' || (cp >= 0x20 && cp <= 0x7E)) return (uint8_t)cp;
+  if (cp < 0xA0) return 0;   // control characters
+  uint8_t g = cyrGlyph(cp);
+  if (g) { cyr = true; return g; }
+  switch (cp) {
+    case 0x00A0: return ' ';                                             // no-break space
+    case 0x2018: case 0x2019: case 0x02BC: case 0x00B4: return '\'';     // apostrophes
+    case 0x201C: case 0x201D: case 0x201E: return '"';                   // quotes
+    case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2212: return '-';
+  }
+  // invisible characters: zero-width, joiners, variation selectors, combining marks, emoji skin tones
+  if ((cp >= 0x200B && cp <= 0x200F) || cp == 0x2060 || cp == 0xFEFF) return 0;
+  if ((cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0x0300 && cp <= 0x036F)) return 0;
+  if ((cp >= 0x1F3FB && cp <= 0x1F3FF) || (cp >= 0xE0000 && cp <= 0xE007F)) return 0;
+  cyr = true;
+  return CYR_GLYPH_UNKNOWN;
+}
+
+static bool hasNonAscii(const char* str) {
+  for (; *str; str++) {
+    if ((uint8_t)*str >= 0x80) return true;
+  }
+  return false;
+}
+#endif
+
 // Color scheme
 ColorVal UIColor::window_bkg = GxEPD_WHITE;
 ColorVal UIColor::title_bkg = GxEPD_WHITE;
@@ -144,6 +235,23 @@ void GxEPDDisplay::startFrame(ColorVal bkg) {
 
 void GxEPDDisplay::setTextSize(int sz) {
   display_crc.update<int>(sz);
+#ifdef EINK_CYRILLIC
+  switch(sz) {
+    case 2:  // Medium Bold
+      _font_ascii = &FreeSansBold12pt7b;
+      _font_cyr = &FreeSansBold12ptCyr;
+      break;
+    case 3:  // Large
+      _font_ascii = &FreeSans18pt7b;
+      _font_cyr = &FreeSans18ptCyr;
+      break;
+    default: // Small
+      _font_ascii = &FreeSans9pt7b;
+      _font_cyr = &FreeSans9ptCyr;
+      break;
+  }
+  display.setFont(_font_ascii);
+#else
   switch(sz) {
     case 1:  // Small
       display.setFont(&FreeSans9pt7b);
@@ -158,6 +266,7 @@ void GxEPDDisplay::setTextSize(int sz) {
       display.setFont(&FreeSans9pt7b);
       break;
   }
+#endif
 }
 
 void GxEPDDisplay::setColor(ColorVal c) {
@@ -173,8 +282,62 @@ void GxEPDDisplay::setCursor(int x, int y) {
 
 void GxEPDDisplay::print(const char* str) {
   display_crc.update<char>(str, strlen(str));
+#ifdef EINK_CYRILLIC
+  if (hasNonAscii(str)) {
+    printUTF8(str);
+    return;
+  }
+#endif
   display.print(str);
 }
+
+#ifdef EINK_CYRILLIC
+void GxEPDDisplay::printUTF8(const char* str) {
+  bool cyr_selected = false;
+  while (*str) {
+    bool cyr;
+    uint8_t g = glyphFor(nextCodepoint(str), cyr);
+    if (g == 0) continue;
+    if (cyr != cyr_selected) {
+      display.setFont(cyr ? _font_cyr : _font_ascii);
+      cyr_selected = cyr;
+    }
+    display.write(g);
+  }
+  if (cyr_selected) display.setFont(_font_ascii);
+}
+
+// text width in display pixels: the sum of the glyph advances
+uint16_t GxEPDDisplay::widthUTF8(const char* str) {
+  uint16_t w = 0;
+  while (*str) {
+    bool cyr;
+    uint8_t g = glyphFor(nextCodepoint(str), cyr);
+    if (g == 0 || g == '\n') continue;
+    const GFXfont* f = cyr ? _font_cyr : _font_ascii;
+    uint16_t first = pgm_read_word(&f->first);
+    if (g < first || g > pgm_read_word(&f->last)) continue;
+    const GFXglyph* glyph = (const GFXglyph*)pgm_read_ptr(&f->glyph) + (g - first);
+    w += pgm_read_byte(&glyph->xAdvance);
+  }
+  return w;
+}
+
+void GxEPDDisplay::translateUTF8ToBlocks(char* dest, const char* src, size_t dest_size) {
+  size_t j = 0;
+  if (dest_size == 0) return;
+  while (*src) {
+    const char* start = src;
+    uint32_t cp = nextCodepoint(src);
+    size_t n = src - start;
+    if (cp < 0x20 || cp == 0x7F) continue;   // control characters and broken sequences
+    if (j + n > dest_size - 1) break;        // never leave half a character
+    memcpy(&dest[j], start, n);
+    j += n;
+  }
+  dest[j] = 0;
+}
+#endif
 
 void GxEPDDisplay::fillRect(int x, int y, int w, int h) {
   display_crc.update<int>(x);
@@ -234,6 +397,11 @@ void GxEPDDisplay::drawXbm(int x, int y, const uint8_t* bits, int w, int h) {
 }
 
 uint16_t GxEPDDisplay::getTextWidth(const char* str) {
+#ifdef EINK_CYRILLIC
+  if (hasNonAscii(str)) {
+    return ceil((widthUTF8(str) + 1) / scale_x);
+  }
+#endif
   int16_t x1, y1;
   uint16_t w, h;
   display.getTextBounds(str, 0, 0, &x1, &y1, &w, &h);

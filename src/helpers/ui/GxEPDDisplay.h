@@ -40,6 +40,12 @@ class GxEPDDisplay : public DisplayDriver {
   int _partial_refresh_count = 0;
   int _max_partial_refresh = 0;
   void (*_busy_hook)() = NULL;
+#ifdef EINK_CYRILLIC
+  const GFXfont* _font_ascii = NULL;   // stock FreeSans font of the current text size
+  const GFXfont* _font_cyr = NULL;     // matching font with the Cyrillic glyphs
+  void printUTF8(const char* str);
+  uint16_t widthUTF8(const char* str);
+#endif
 
   static void busyCallback(const void* self) {
     ((const GxEPDDisplay*)self)->_busy_hook();
@@ -76,5 +82,9 @@ public:
   void drawXbm(int x, int y, const uint8_t* bits, int w, int h) override;
   void drawSleepIcon();
   uint16_t getTextWidth(const char* str) override;
+#ifdef EINK_CYRILLIC
+  // text stays UTF-8: print() draws Cyrillic itself
+  void translateUTF8ToBlocks(char* dest, const char* src, size_t dest_size) override;
+#endif
   void endFrame() override;
 };
